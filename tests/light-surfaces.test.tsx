@@ -62,11 +62,11 @@ describe("graph clusters", () => {
 });
 
 describe("app mark", () => {
-	it("the line follows the strong line ink and the nodes are cut out in the background color", () => {
+	it("four points on strips that keep their own colors in both themes", () => {
 		const html = renderToStaticMarkup(<LhMark />);
-		assert.equal((html.match(/stroke:var\(--lh-line-strong\)/g) ?? []).length, 1);
-		assert.ok(html.includes("stroke:var(--background)"));
-		assert.ok(!html.includes("#fff"));
-		assert.equal((html.match(/<circle/g) ?? []).length, 4);
+		assert.equal((html.match(/<circle[^>]* r="62"/g) ?? []).length, 4);
+		assert.ok(!html.includes("#fff"), "the points are cream, not the page's white");
+		// Drawn more than once on a page: nothing may be found by an id.
+		assert.ok(!/ id=|url\(#/.test(html));
 	});
 });
