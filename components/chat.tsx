@@ -2389,7 +2389,7 @@ export function Chat({
 								className={cn("lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium uppercase tracking-wide transition-colors disabled:cursor-default",
 									structurePanel.shown ? "border-border bg-accent text-foreground" : "border-border/80 text-muted-foreground hover:border-border hover:text-foreground")}>
 								<ListTreeIcon className="size-3.5 text-primary" aria-hidden />
-								Structure
+								<span className="max-sm:sr-only">Structure</span>
 							</button>
 						</Hint>
 					)}
