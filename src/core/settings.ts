@@ -34,11 +34,13 @@ import { AUTH_PROVIDER_KEYS } from "./auth-keys.ts";
 import { CLAUDE_CODE_PROVIDER } from "./contracts/claude-code.ts";
 import { CODEX_CLI_PROVIDER } from "./contracts/codex-cli.ts";
 import { AGY_CLI_PROVIDER } from "./contracts/agy-cli.ts";
+import { ANTIGRAVITY_PROVIDER } from "./contracts/antigravity.ts";
 import type { ModelRole } from "../../config.ts";
 import type { ChatSettings } from "./contracts/chat.ts";
 import { isSearchEngineId, type SearchEngineId } from "./search.ts";
-import { isDictationLanguage, type DictationLanguage } from "./dictation.ts";
+import { isDictationLanguage, isDictationEngineId, isGroqDictationModel, type DictationEngineId, type DictationLanguage, type GroqDictationModel } from "./dictation.ts";
 import { parseFileAccessSettings, type FileAccessSettings } from "./file-access.ts";
+import { parsePluginKindId } from "./session-kinds.ts";
 import { COLOR_OVERRIDE_KEYS, isThemeId, type AppearanceColorOverrides } from "./themes.ts";
 import type { KeyAction } from "./keyboard.ts";
 
@@ -167,14 +169,21 @@ export interface ProviderKeyMissing {
 }
 /** The refusal wording's invariant tail — the matcher below keys on it
  * (the label prefix varies by provider). */
-const PROVIDER_KEY_MISSING_TAIL = "key is set — add one in Settings → Keys";
+const PROVIDER_KEY_MISSING_TAIL = "key is set — add one in Settings → Providers";
+/** The tail before the section was renamed; job records saved then still carry it. */
+const LEGACY_PROVIDER_KEY_MISSING_TAIL = "key is set — add one in Settings → Keys";
 const CLAUDE_CODE_UNAVAILABLE = "Claude Code is unavailable. Enable and set it up in Settings → Providers.";
 const CODEX_CLI_UNAVAILABLE = "Codex CLI is unavailable. Enable and set it up in Settings → Providers.";
 const AGY_CLI_UNAVAILABLE = "Antigravity CLI is unavailable. Enable and set it up in Settings → Providers.";
+const ANTIGRAVITY_UNAVAILABLE = "Antigravity (ACP) is unavailable. Enable and set it up in Settings → Providers.";
 export function providerKeyMissing(provider: string, slots: ModelSlotName[]): ProviderKeyMissing {
 	const label = AUTH_PROVIDER_KEYS.find((p) => p.id === provider)?.label ?? provider;
 	return {
-		error: provider === CLAUDE_CODE_PROVIDER ? CLAUDE_CODE_UNAVAILABLE : provider === CODEX_CLI_PROVIDER ? CODEX_CLI_UNAVAILABLE : provider === AGY_CLI_PROVIDER ? AGY_CLI_UNAVAILABLE : `No ${label} ${PROVIDER_KEY_MISSING_TAIL}`,
+		error: provider === CLAUDE_CODE_PROVIDER ? CLAUDE_CODE_UNAVAILABLE
+			: provider === CODEX_CLI_PROVIDER ? CODEX_CLI_UNAVAILABLE
+			: provider === AGY_CLI_PROVIDER ? AGY_CLI_UNAVAILABLE
+			: provider === ANTIGRAVITY_PROVIDER ? ANTIGRAVITY_UNAVAILABLE
+			: `No ${label} ${PROVIDER_KEY_MISSING_TAIL}`,
 		code: PROVIDER_KEY_MISSING_CODE,
 		provider,
 		slots,
@@ -185,7 +194,7 @@ export function providerKeyMissing(provider: string, slots: ModelSlotName[]): Pr
  * scary-error) — the envelope's home module owns the string so the
  * writer and the matcher can never drift. */
 export function isProviderKeyRefusal(error: string | undefined): boolean {
-	return !!error && (error.endsWith(PROVIDER_KEY_MISSING_TAIL) || error === CLAUDE_CODE_UNAVAILABLE);
+	return !!error && (error.endsWith(PROVIDER_KEY_MISSING_TAIL) || error.endsWith(LEGACY_PROVIDER_KEY_MISSING_TAIL) || error === CLAUDE_CODE_UNAVAILABLE || error === ANTIGRAVITY_UNAVAILABLE);
 }
 /** The typed throw for in-process seams (extraction pipeline) — the
  * ProviderKeyMissing sibling of ModelsNotConfiguredError: callers catch
@@ -349,7 +358,22 @@ export interface GeneralSettings {
 
 /** One app-wide dictation preference, shared by every composer. */
 export interface DictationSettings {
+	/** Absent preserves existing Deepgram setups; selection is never inferred from other keys. */
+	engine?: DictationEngineId;
 	language?: DictationLanguage;
+	customBaseUrl?: string;
+	customModel?: string;
+	groqModel?: GroqDictationModel;
+}
+
+export function sanitizeDictationSettings(raw: Record<string, unknown>): DictationSettings {
+	const result: DictationSettings = {};
+	if (isDictationEngineId(raw.engine)) result.engine = raw.engine;
+	if (isDictationLanguage(raw.language)) result.language = raw.language;
+	if (typeof raw.customBaseUrl === "string" && raw.customBaseUrl.length <= 2048) result.customBaseUrl = normalizeBaseUrl(raw.customBaseUrl);
+	if (typeof raw.customModel === "string" && raw.customModel.length <= 256) result.customModel = raw.customModel.trim();
+	if (isGroqDictationModel(raw.groqModel)) result.groqModel = raw.groqModel;
+	return result;
 }
 
 /** Agent settings — everything about the non-conversation machinery. */
@@ -535,6 +559,11 @@ export interface CompactionSettings {
 	includeReasoning?: boolean;
 }
 
+/** Plugin record kinds' host-owned switches, keyed by full record kind id
+ *  (session/record kinds stage C, owner q54: graph.enabled stays graph-only).
+ *  extraction absent = on; off = no trigger, no ring, manual extract refused. */
+export type RecordsSettings = Record<string, { extraction?: boolean }>;
+
 /** THE record. Every section optional (delta); unknown top-level keys are
  *  preserved verbatim by the sanitizer (forward-compat with newer records). */
 export interface UserSettings {
@@ -547,6 +576,8 @@ export interface UserSettings {
 	codexCli?: { enabled?: boolean };
 	/** Antigravity (`agy`), started directly: the same explicit opt-in. */
 	agyCli?: { enabled?: boolean };
+	/** Explicit app-wide opt-in for Antigravity ACP CLI; absent/invalid is off. */
+	antigravity?: { enabled?: boolean };
 	agent?: AgentSettings;
 	/** The strong/cheap/vision model slots (model slots wave, 2026-09-20). */
 	models?: ModelsSettings;
@@ -554,6 +585,7 @@ export interface UserSettings {
 	customProvider?: CustomProviderSettings;
 	appearance?: AppearanceSettings;
 	graph?: GraphSettings;
+	records?: RecordsSettings;
 	compaction?: CompactionSettings;
 	[key: string]: unknown;
 }
@@ -595,7 +627,7 @@ export const FACTORY_SETTINGS: FactorySettings = {
 	version: CURRENT_SETTINGS_VERSION,
 	agent: { workerRequestConcurrency: 8 },
 	general: { autoUpdate: true },
-	dictation: { language: "en" },
+	dictation: { engine: "deepgram", language: "en", customBaseUrl: "", customModel: "", groqModel: "whisper-large-v3-turbo" },
 	appearance: {
 		theme: "default",
 		background: null, // null = the active theme's background
@@ -910,6 +942,18 @@ function sanitizeGraph(raw: Record<string, unknown>): GraphSettings {
 	return out;
 }
 
+/** Plugin record switches: only full plugin record kind ids with a boolean
+ *  extraction survive (clamp-never-reject: anything else drops). */
+function sanitizeRecords(raw: Record<string, unknown>): RecordsSettings {
+	const out: RecordsSettings = {};
+	for (const [id, value] of Object.entries(raw)) {
+		if (!parsePluginKindId(id) || value === null || typeof value !== "object" || Array.isArray(value)) continue;
+		const extraction = boolOrDrop((value as Record<string, unknown>).extraction);
+		out[id] = extraction === undefined ? {} : { extraction };
+	}
+	return out;
+}
+
 /** clamp-never-reject (the sanitizer's discipline): a finite positive
  *  number floors to COMPACTION_THRESHOLD_FLOOR, anything else drops (the
  *  factory default resolves at read time). Exported for the PUT parser's
@@ -944,9 +988,8 @@ export function sanitizeUserSettings(raw: unknown): UserSettings | null {
 	}
 	if (r.dictation !== undefined) {
 		const raw = r.dictation;
-		out.dictation = raw !== null && typeof raw === "object" && !Array.isArray(raw) &&
-			isDictationLanguage((raw as Record<string, unknown>).language)
-			? { language: (raw as DictationSettings).language }
+		out.dictation = raw !== null && typeof raw === "object" && !Array.isArray(raw)
+			? sanitizeDictationSettings(raw as Record<string, unknown>)
 			: {};
 	}
 	if (r.claudeCode !== undefined) {
@@ -967,6 +1010,12 @@ export function sanitizeUserSettings(raw: unknown): UserSettings | null {
 			&& typeof (raw as Record<string, unknown>).enabled === "boolean"
 			? { enabled: (raw as { enabled: boolean }).enabled } : {};
 	}
+	if (r.antigravity !== undefined) {
+		const raw = r.antigravity;
+		out.antigravity = raw !== null && typeof raw === "object" && !Array.isArray(raw)
+			&& typeof (raw as Record<string, unknown>).enabled === "boolean"
+			? { enabled: (raw as { enabled: boolean }).enabled } : {};
+	}
 	if (r.agent !== null && typeof r.agent === "object" && !Array.isArray(r.agent)) {
 		out.agent = sanitizeAgent(r.agent as Record<string, unknown>);
 	}
@@ -982,6 +1031,9 @@ export function sanitizeUserSettings(raw: unknown): UserSettings | null {
 	}
 	if (r.graph !== null && typeof r.graph === "object" && !Array.isArray(r.graph)) {
 		out.graph = sanitizeGraph(r.graph as Record<string, unknown>);
+	}
+	if (r.records !== null && typeof r.records === "object" && !Array.isArray(r.records)) {
+		out.records = sanitizeRecords(r.records as Record<string, unknown>);
 	}
 	if (r.compaction !== undefined && r.compaction !== null && typeof r.compaction === "object") {
 		out.compaction = sanitizeCompaction(r.compaction as Record<string, unknown>);

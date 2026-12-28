@@ -42,8 +42,8 @@ export const sendToUserTool: AgentTool<typeof sendToUserInput> = {
 	name: SEND_TO_USER_TOOL,
 	label: SEND_TO_USER_TOOL,
 	description:
-		"## REQUIRED OUTPUT CHANNEL — ALWAYS USE `send_to_user`\n\n" +
-		"**ALL learner-facing messages MUST be sent using `send_to_user`.** This includes explanations, teaching, " +
+		"## REQUIRED OUTPUT CHANNEL — ALWAYS USE THIS TOOL\n\n" +
+		"**ALL learner-facing messages MUST be sent using this tool.** This includes explanations, teaching, " +
 		"feedback, corrections, hints, introductions, progress messages, and final responses. " +
 		"There is no exception for short messages or the end of a turn.\n\n" +
 		"Ordinary response text may be converted into summarized thinking instead of reaching the learner. " +
@@ -52,7 +52,7 @@ export const sendToUserTool: AgentTool<typeof sendToUserInput> = {
 		"Do not duplicate it in ordinary response text: where ordinary text does reach the learner, a recap or " +
 		"repeat of what you sent shows up as a second copy of it.\n\n" +
 		"Question content still belongs in the appropriate question tool; send any accompanying teaching or " +
-		"commentary through `send_to_user` before calling that tool.\n\n" +
+		"commentary through this tool before calling that tool.\n\n" +
 		"This tool does not pause or end your turn. Continue with other tools when needed. " +
 		"After delivering your final message, end the turn without additional ordinary response text.",
 	parameters: sendToUserInput,

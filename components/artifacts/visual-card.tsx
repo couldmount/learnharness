@@ -9,7 +9,7 @@ import { Toggle } from "@/components/settings/controls";
 import { useSessionMermaid } from "@/components/session-overlay";
 import { downloadFile } from "@/components/artifacts/download";
 import { SavePictureButton, SendPictureButton, imagePicture } from "@/components/artifacts/save-picture";
-import { DispatchCard } from "@/components/artifacts/dispatch-card";
+import { DispatchCard, showsToolDispatch } from "@/components/artifacts/dispatch-card";
 import { SvgImage } from "@/components/artifacts/svg-image";
 import { embedLearnerImage, type ArtifactPartProps, type ShowFigureDetails, type VisualResult } from "@/src/core";
 import { ToolCallCard } from "@/components/artifacts/tool-call-card";
@@ -45,7 +45,7 @@ export function svgNaturalWidth(svg: string): number | null {
 export function VisualCard({ part }: ArtifactPartProps) {
 	const jobs = useContext(JobsContext);
 	const delivered = useContext(DeliveredVisualsContext).get(part.toolCallId);
-	if (part.state !== "output-available") return null;
+	if (!showsToolDispatch(part)) return null;
 	// The delivered record first; before delivery, the finished job's result.
 	const job = jobs.find((candidate) => candidate.toolCallId === part.toolCallId);
 	const result = delivered?.result ?? (job?.status === "done" ? job.result : undefined);
@@ -129,7 +129,7 @@ export function VisualOutputCard({
 			</div>
 		);
 	}
-	if (result.image && !snapshot.image) return <div className="my-4 text-sm text-muted-foreground" role="status">{snapshot.failed ? "Image snapshot could not be loaded." : "Loading image…"}</div>;
+	if (result.image && !snapshot.image) return <div className="text-sm text-muted-foreground" role="status">{snapshot.failed ? "Image snapshot could not be loaded." : "Loading image…"}</div>;
 	return (
 		/* NO CARD CHROME (owner round, 2026-10-07): the figure is document
 		   material — no border, no padding box. Image first, then the CAPTION
@@ -139,8 +139,8 @@ export function VisualOutputCard({
 		<div
 			className={
 				!invertible || natural !== null
-					? "my-4 mx-auto w-fit max-w-full"
-					: "my-4 w-full"
+					? "mx-auto w-fit max-w-full"
+					: "w-full"
 			}
 			data-testid="visual-card"
 		>

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { stores } from "./stores.ts";
 import { scheduleRegionSettle } from "./region-settle.ts";
+import { requireFolderScopesUnchanged } from "./folder-deletion-scope.ts";
 import type { ChatStore, GraphStore, SourceOrganizationStore } from "../core/ports.ts";
 import { getGraph } from "../core/graph.ts";
 import { sourceFileLabel } from "../core/source-label.ts";
@@ -20,7 +21,10 @@ export function createSourceDirectory(deps: {
 	function read(): SourceDirectory {
 		const organization = deps.sourceOrganizationStore.read();
 		const entries = new Map<string, SourceEntry>();
-		for (const c of deps.chatStore.listChats()) entries.set(c.id, { id: c.id, kind: "chat", chatKind: c.kind, label: c.title, createdAt: c.createdAt });
+		for (const c of deps.chatStore.listChats()) entries.set(c.id, {
+			id: c.id, kind: "chat", chatKind: c.kind, label: c.title, createdAt: c.createdAt,
+			...(c.hasRecord === false ? { hasRecord: false } : {}),
+		});
 		for (const s of deps.graphStore.readSources()) entries.set(s.id, {
 			id: s.id, kind: "notes", label: placementOf(organization, s.id)?.name ?? sourceFileLabel(s.filePath),
 			filePath: s.filePath, createdAt: s.importedAt,
@@ -51,14 +55,15 @@ export function createSourceDirectory(deps: {
 			const fresh = freshFolder();
 			try { next = applyOrganizationAction(directory.organization, action, new Set(directory.sources.map((s) => s.id)), fresh); }
 			catch (error) { throw new SourceOrganizationInputError((error as Error).message); }
+			requireFolderScopesUnchanged({ ...directory, organization: next });
 			deps.sourceOrganizationStore.write(next);
 			if (action.action === "create-folder") createdFolderId = fresh.id;
 		}
 		deps.onChange?.();
 		return { ...read(), ...(createdFolderId ? { createdFolderId } : {}) };
 	}
-	/** Before starting the file's existing extraction pipeline. The source key
-	 * is the pipeline's unchanged path hash; no source text is stored here. */
+	/** On admission, before source upsert and extraction. The source key is
+	 * the pipeline's unchanged path hash; no source text is stored here. */
 	function registerImport(filePath: string): void {
 		const id = `src_${createHash("sha256").update(filePath).digest("hex").slice(0, 12)}`;
 		const state = deps.sourceOrganizationStore.read();
@@ -70,6 +75,13 @@ export function createSourceDirectory(deps: {
 			return;
 		}
 		const next = placeImportedSource(state, id, filePath, freshFolder);
+		requireFolderScopesUnchanged(() => {
+			// A first import adds membership even if it reuses an existing
+			// placement (e.g. a previously missing source).
+			const sources = read().sources.filter(source => source.id !== id);
+			sources.push({ id, kind: "notes", label: sourceFileLabel(filePath), filePath, createdAt: null });
+			return { organization: next, sources };
+		});
 		if (next !== state) deps.sourceOrganizationStore.write(next);
 	}
 	return { read, change, registerImport };

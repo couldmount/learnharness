@@ -5,6 +5,8 @@ export async function register() {
 		// A stop must not wait on the windows' notification channels (events-stream.ts).
 		const { closeEventStreamsOnShutdown } = await import("./src/server/events-stream.ts");
 		closeEventStreamsOnShutdown();
+		// Node's 250 ms per-address default abandons slow IPv4 connects on DNS64 networks with no IPv6 route.
+		(await import("node:net")).setDefaultAutoSelectFamilyAttemptTimeout(2000);
 		const { initializeModelCatalog } = await import("./src/server/remote-model-catalog.ts");
 		initializeModelCatalog();
 		const { initializePlugins } = await import("./src/server/plugins.ts");

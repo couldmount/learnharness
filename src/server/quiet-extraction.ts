@@ -7,8 +7,8 @@
  * without the manual Extract button. A sweep now maps the rest of any
  * teaching session that has been quiet for QUIET_MS: no turn in flight, no
  * extraction running for it (the run registries are process-wide), the
- * graph on, and not a practice session (practice writes nothing to the
- * graph). An attempt is not repeated until the session changes, so a failing
+ * graph on, and a teaching session (practice writes nothing to the graph,
+ * and a plugin's own session kinds keep their own records). An attempt is not repeated until the session changes, so a failing
  * or skipped run does not retry every sweep. The sweep starts when the
  * server's composition root first loads, so after a restart it catches up
  * sessions that went quiet meanwhile; sessions quiet for longer than
@@ -30,7 +30,7 @@ export function quietSessionDue(
 	now: number,
 	state: { uncoveredCount: number; turnRunning: boolean; extracting: boolean; attemptedAt?: string },
 ): boolean {
-	if (chat.kind === "practice" || state.turnRunning || state.extracting || state.uncoveredCount === 0) return false;
+	if (chat.kind !== "teach" || state.turnRunning || state.extracting || state.uncoveredCount === 0) return false;
 	const at = Date.parse(chat.updatedAt);
 	if (!Number.isFinite(at) || now - at < QUIET_MS || now - at > RECENT_MS) return false;
 	return state.attemptedAt !== chat.updatedAt;
@@ -54,7 +54,7 @@ export async function sweepQuietSessions(deps: QuietSweepDeps, attempted: Map<st
 	const ran: string[] = [];
 	let coverage: ReadonlyArray<CoverageEntry> | undefined;
 	for (const chat of deps.listChats()) {
-		// The cheap filters first: most sessions are old, busy or practice.
+		// The cheap filters first: most sessions are old, busy or not teaching.
 		if (!quietSessionDue(chat, now, { uncoveredCount: 1, turnRunning: deps.turnRunning(chat.id), extracting: deps.extracting(chat.id), attemptedAt: attempted.get(chat.id) })) continue;
 		const messages = deps.getMessages(chat.id);
 		if (!messages) continue;

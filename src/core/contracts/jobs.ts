@@ -60,6 +60,13 @@ export interface JobRecord {
 	plugin?: PluginJobMetadata;
 }
 
+/** Just the fields the transcript needs to render a dispatch card. */
+export type DispatchJobStatus = Pick<JobRecord, "id" | "kind" | "toolCallId" | "status" | "activity" | "createdAt" | "error"> & {
+	plugin?: Pick<PluginJobMetadata, "label" | "toolName">;
+	/** Only the live feed carries it: a finished figure shows from here until it is delivered. */
+	result?: unknown;
+};
+
 /** Accumulated model usage for one worker run: token totals plus a call
  * count, with optional per-call accounting. As with CallUsage, a token field
  * no call reported remains undefined; missing usage must not imply zero cost. */
